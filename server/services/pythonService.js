@@ -31,12 +31,17 @@ const processDocument = async (filePath, collectionName, docId) => {
  * Query a document's ChromaDB collection via the Python service.
  * @param {string} question - The user's question
  * @param {string} collectionName - ChromaDB collection name to query
- * @returns {Promise<Object>} Query result containing answer and source chunks
+ * @param {Array} chatHistory - Array of past messages [{role, content}]
+ * @param {number} k - Number of results to retrieve (default 5)
+ * @returns {Promise<Object>} Query result containing answer, source chunks, and rewritten_query
  */
-const queryDocument = async (question, collectionName) => {
+const queryDocument = async (question, collectionName, chatHistory = [], k = 5) => {
   const response = await pythonClient.post('/query', {
     question,
     collection_name: collectionName,
+    chat_history: chatHistory,
+    k,
+    use_reranker: true,
   });
   return response.data;
 };

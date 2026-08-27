@@ -70,10 +70,27 @@ const query = async (req, res, next) => {
       });
     }
 
-    // Call Python service to query the document
+    // Find existing chat session to extract history for multi-turn context
+    let chat = await ChatHistory.findOne({
+      documentId,
+      userId: req.user._id,
+    });
+
+    const pastMessages = chat
+      ? chat.messages.slice(-6).map((m) => ({
+          role: m.role,
+          content: m.content,
+        }))
+      : [];
+
+    // Call Python service to query the document with history
     let queryResult;
     try {
-      queryResult = await pythonService.queryDocument(question, document.chromaCollection);
+      queryResult = await pythonService.queryDocument(
+        question,
+        document.chromaCollection,
+        pastMessages
+      );
     } catch (error) {
       const errorMessage =
         error.response?.data?.detail ||
@@ -101,16 +118,12 @@ const query = async (req, res, next) => {
         chunkId: s.chunk_id || s.chunkId || '',
         score: s.score || 0,
         text: s.text || '',
+        type: s.type || 'text',
       })),
       timestamp: new Date(),
     };
 
-    // Find or create chat history for this document
-    let chat = await ChatHistory.findOne({
-      documentId,
-      userId: req.user._id,
-    });
-
+    // Save conversation to chat history
     if (chat) {
       chat.messages.push(userMessage, assistantMessage);
       await chat.save();
@@ -130,6 +143,7 @@ const query = async (req, res, next) => {
         chatId: chat._id,
         answer: assistantMessage.content,
         sources: assistantMessage.sources,
+        rewrittenQuery: queryResult.rewritten_query || null,
       },
     });
   } catch (error) {

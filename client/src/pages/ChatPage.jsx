@@ -1,78 +1,110 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, Send, ChevronDown, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Send, ChevronDown, ChevronRight, Bot, User, FileText, Table2, Image } from 'lucide-react';
 import api from '../services/api';
 import './ChatPage.css';
 
+/* ─── Source type helpers ────────────────────────────── */
+const SOURCE_TYPE_META = {
+  table: { icon: <Table2 size={11} />, label: 'Table', cls: 'src-badge--table' },
+  image: { icon: <Image  size={11} />, label: 'Image', cls: 'src-badge--image' },
+  text:  { icon: <FileText size={11} />, label: 'Text',  cls: 'src-badge--text'  },
+};
+
+function SourceBadge({ type }) {
+  const meta = SOURCE_TYPE_META[type] || SOURCE_TYPE_META.text;
+  return (
+    <span className={`src-badge ${meta.cls}`}>
+      {meta.icon}
+      {meta.label}
+    </span>
+  );
+}
+
+/* ─── Collapsible source citations ───────────────────── */
 function SourceCitations({ sources }) {
   const [open, setOpen] = useState(false);
-
   if (!sources || sources.length === 0) return null;
 
   return (
     <div className="citations">
       <button className="citations-toggle" onClick={() => setOpen(!open)}>
-        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        <span className="text-sm">
-          {sources.length} source{sources.length > 1 ? 's' : ''}
-        </span>
+        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        <span>{sources.length} source{sources.length > 1 ? 's' : ''} retrieved</span>
       </button>
       {open && (
         <div className="citations-list">
-          {sources.map((src, i) => (
-            <div key={i} className="citation-item">
-              <span className="citation-label text-sm">
-                {src.page ? `Page ${src.page}` : `Source ${i + 1}`}
-              </span>
-              <p className="citation-text text-sm text-secondary">
-                {src.content || src.text || src.pageContent}
-              </p>
-            </div>
-          ))}
+          {sources.map((src, i) => {
+            const type = src.type || 'text';
+            const snippet = src.content || src.text || src.pageContent || '';
+            const score   = src.score != null ? (src.score * 100).toFixed(1) : null;
+            return (
+              <div key={i} className="citation-item">
+                <div className="citation-item-header">
+                  <SourceBadge type={type} />
+                  <span className="citation-index">#{i + 1}</span>
+                  {score && (
+                    <span className="citation-score">{score}% match</span>
+                  )}
+                </div>
+                <p className="citation-text">{snippet}</p>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
   );
 }
 
+/* ─── Typing indicator ───────────────────────────────── */
+function TypingIndicator() {
+  return (
+    <div className="typing-indicator">
+      <span /><span /><span />
+    </div>
+  );
+}
+
+/* ─── Timestamp helper ───────────────────────────────── */
+function formatTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/* ─── Main ChatPage ──────────────────────────────────── */
 export default function ChatPage() {
   const { documentId } = useParams();
-  const [document, setDocument] = useState(null);
-  const [messages, setMessages] = useState([]);
-  const [input, setInput] = useState('');
-  const [sending, setSending] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const messagesEndRef = useRef(null);
+  const [document, setDocument]   = useState(null);
+  const [messages, setMessages]   = useState([]);
+  const [input, setInput]         = useState('');
+  const [sending, setSending]     = useState(false);
+  const [loading, setLoading]     = useState(true);
+  const [error, setError]         = useState('');
+  const messagesEndRef             = useRef(null);
+  const inputRef                   = useRef(null);
 
-  const scrollToBottom = () => {
+  const scrollToBottom = () =>
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
 
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
+  useEffect(() => { scrollToBottom(); }, [messages, sending]);
 
   useEffect(() => {
     const fetchDocument = async () => {
       try {
         const res = await api.get(`/documents/${documentId}`);
         setDocument(res.data.data?.document || null);
-      } catch (err) {
-        setError('Failed to load document.');
-      } finally {
-        setLoading(false);
-      }
+      } catch { setError('Failed to load document.'); }
+      finally { setLoading(false); }
     };
 
     const fetchHistory = async () => {
       try {
         const res = await api.get(`/chat/document/${documentId}/history`);
-        const history = res.data.data?.messages || [];
-        setMessages(history);
-      } catch {
-        // No history yet, that's fine
-      }
+        const msgs = res.data.data?.messages || [];
+        setMessages(msgs.map(m => ({ ...m, ts: m.timestamp || null })));
+      } catch { /* no history yet */ }
     };
 
     fetchDocument();
@@ -84,31 +116,33 @@ export default function ChatPage() {
     const question = input.trim();
     if (!question || sending) return;
 
-    const userMessage = { role: 'user', content: question };
-    setMessages((prev) => [...prev, userMessage]);
+    const userMsg = { role: 'user', content: question, ts: new Date().toISOString() };
+    setMessages(prev => [...prev, userMsg]);
     setInput('');
     setSending(true);
     setError('');
 
     try {
-      const res = await api.post(`/chat/query`, { question, documentId });
+      const res     = await api.post(`/chat/query`, { question, documentId });
       const payload = res.data.data || res.data;
-      const assistantMessage = {
-        role: 'assistant',
-        content: payload.answer || payload.response || payload.message,
+      const asstMsg = {
+        role:    'assistant',
+        content: payload.answer || payload.response || payload.message || '',
         sources: payload.sources || payload.context || [],
+        ts:      new Date().toISOString(),
       };
-      setMessages((prev) => [...prev, assistantMessage]);
-    } catch (err) {
-      setError('Failed to get response. Please try again.');
-      // Remove the user message on failure
-      setMessages((prev) => prev.slice(0, -1));
+      setMessages(prev => [...prev, asstMsg]);
+    } catch {
+      setError('Failed to get a response. Please try again.');
+      setMessages(prev => prev.slice(0, -1));
       setInput(question);
     } finally {
       setSending(false);
+      setTimeout(() => inputRef.current?.focus(), 50);
     }
   };
 
+  /* ── Loading state ─────────────────────────────────── */
   if (loading) {
     return (
       <div className="page-loading">
@@ -117,43 +151,72 @@ export default function ChatPage() {
     );
   }
 
+  /* ── Render ────────────────────────────────────────── */
   return (
     <div className="chat-page">
+      {/* Header */}
       <div className="chat-header">
         <Link to="/" className="back-link">
-          <ArrowLeft size={18} />
+          <ArrowLeft size={16} />
           Back
         </Link>
-        <span className="chat-doc-name">
-          {document?.originalName || document?.name || 'Document'}
-        </span>
+        <div className="chat-header-center">
+          <span className="chat-doc-name">
+            {document?.originalName || document?.name || 'Document'}
+          </span>
+          <span className="model-badge">
+            <span className="model-badge-dot" />
+            Mistral 7B · Ollama
+          </span>
+        </div>
       </div>
 
+      {/* Message area */}
       <div className="chat-messages">
-        {messages.length === 0 && (
+        {messages.length === 0 && !sending && (
           <div className="chat-empty">
-            <p className="text-secondary">No messages yet.</p>
-            <p className="text-sm text-muted">
-              Ask a question about this document to get started.
+            <div className="chat-empty-icon">
+              <Bot size={32} />
+            </div>
+            <p className="chat-empty-title">Ready to chat</p>
+            <p className="chat-empty-sub">
+              Ask anything about <strong>{document?.originalName || 'this document'}</strong>.
+              Answers are grounded in extracted text, tables, and images.
             </p>
+            <div className="chat-tip-chips">
+              <span className="chip chip--text"><FileText size={12}/> Text chunks</span>
+              <span className="chip chip--table"><Table2 size={12}/> Table summaries</span>
+              <span className="chip chip--image"><Image size={12}/> Image descriptions</span>
+            </div>
           </div>
         )}
 
         {messages.map((msg, i) => (
-          <div key={i} className={`message ${msg.role}`}>
-            <div className="message-bubble">
-              <p className="message-content">{msg.content}</p>
-              {msg.role === 'assistant' && (
-                <SourceCitations sources={msg.sources} />
+          <div key={i} className={`message message--${msg.role}`}>
+            <div className={`avatar avatar--${msg.role}`}>
+              {msg.role === 'user' ? <User size={14} /> : <Bot size={14} />}
+            </div>
+            <div className="message-body">
+              <div className={`message-bubble message-bubble--${msg.role}`}>
+                <p className="message-content">{msg.content}</p>
+                {msg.role === 'assistant' && <SourceCitations sources={msg.sources} />}
+              </div>
+              {msg.ts && (
+                <span className="message-ts">{formatTime(msg.ts)}</span>
               )}
             </div>
           </div>
         ))}
 
         {sending && (
-          <div className="message assistant">
-            <div className="message-bubble">
-              <p className="message-content text-secondary">Thinking...</p>
+          <div className="message message--assistant">
+            <div className="avatar avatar--assistant">
+              <Bot size={14} />
+            </div>
+            <div className="message-body">
+              <div className="message-bubble message-bubble--assistant">
+                <TypingIndicator />
+              </div>
             </div>
           </div>
         )}
@@ -161,20 +224,25 @@ export default function ChatPage() {
         <div ref={messagesEndRef} />
       </div>
 
+      {/* Error */}
       {error && <p className="error-text chat-error">{error}</p>}
 
+      {/* Input */}
       <form className="chat-input-area" onSubmit={handleSend}>
         <input
+          ref={inputRef}
           type="text"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask a question about this document..."
+          onChange={e => setInput(e.target.value)}
+          placeholder="Ask a question about this document…"
           disabled={sending}
+          autoComplete="off"
         />
         <button
           type="submit"
-          className="btn btn-primary"
+          className="btn btn-primary send-btn"
           disabled={!input.trim() || sending}
+          title="Send"
         >
           <Send size={16} />
         </button>

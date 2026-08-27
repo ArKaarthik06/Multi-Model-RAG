@@ -23,6 +23,30 @@ embeddings = HuggingFaceEmbeddings(
 )
 
 
+def _get_processing_llm(max_tokens: int = 1024) -> ChatOpenAI:
+    """Helper to get configured LLM for image/table processing."""
+    key = settings.OPENROUTER_API_KEY.strip()
+    if key.startswith("sk-or-"):
+        return ChatOpenAI(
+            model="openai/gpt-4o-mini",
+            openai_api_base="https://openrouter.ai/api/v1",
+            openai_api_key=key,
+            max_tokens=max_tokens,
+        )
+    elif key.startswith("sk-"):
+        return ChatOpenAI(
+            model="gpt-4o-mini",
+            openai_api_key=key,
+            max_tokens=max_tokens,
+        )
+    return ChatOpenAI(
+        model="mistral",
+        openai_api_base="http://localhost:11434/v1",
+        openai_api_key="ollama",
+        max_tokens=max_tokens,
+    )
+
+
 def summarize_image(base64_image: str) -> str:
     """
     Use GPT-4o vision to generate a textual description of an image.
@@ -33,15 +57,10 @@ def summarize_image(base64_image: str) -> str:
     Returns:
         A text description of the image content.
     """
-    logger.info("Summarizing image via GPT-4o vision")
+    logger.info("Summarizing image via vision LLM")
 
     try:
-        llm = ChatOpenAI(
-            model="openai/gpt-4o-mini",
-            openai_api_base="https://openrouter.ai/api/v1",
-            openai_api_key=settings.OPENROUTER_API_KEY,
-            max_tokens=1024,
-        )
+        llm = _get_processing_llm(max_tokens=1024)
 
         messages = [
             {
@@ -77,7 +96,7 @@ def summarize_image(base64_image: str) -> str:
 
 def summarize_table(table_html: str) -> str:
     """
-    Use GPT-4o-mini to generate a concise text summary of an HTML table.
+    Use LLM to generate a concise text summary of an HTML table.
 
     Args:
         table_html: HTML representation of the table.
@@ -85,15 +104,10 @@ def summarize_table(table_html: str) -> str:
     Returns:
         A text summary of the table content.
     """
-    logger.info("Summarizing table via GPT-4o-mini")
+    logger.info("Summarizing table via LLM")
 
     try:
-        llm = ChatOpenAI(
-            model="openai/gpt-4o-mini",
-            openai_api_base="https://openrouter.ai/api/v1",
-            openai_api_key=settings.OPENROUTER_API_KEY,
-            max_tokens=1024,
-        )
+        llm = _get_processing_llm(max_tokens=1024)
 
         messages = [
             {

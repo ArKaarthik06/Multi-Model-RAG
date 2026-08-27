@@ -37,18 +37,57 @@ def partition_document(file_path: str) -> list:
     logger.info("Starting document parsing: %s", file_path)
 
     try:
+        # Attempt 1: Hi-res strategy (deep layout analysis + OCR + tables + images)
         elements = partition_pdf(
             filename=file_path,
-            strategy="fast",
+            strategy="hi_res",
+            infer_table_structure=True,
+            extract_images_in_pdf=True,
         )
-
         logger.info(
-            "Parsing complete. Extracted %d elements from %s",
+            "Hi-res parsing complete: %d elements extracted from %s",
             len(elements),
             path.name,
         )
         return elements
 
-    except Exception as e:
-        logger.error("Failed to parse document %s: %s", file_path, str(e))
-        raise RuntimeError(f"Document parsing failed: {str(e)}") from e
+    except Exception as hi_res_err:
+        logger.warning(
+            "Hi-res parsing unavailable (%s). Falling back to auto/fast strategy for %s",
+            str(hi_res_err),
+            path.name,
+        )
+
+        # Attempt 2: Auto strategy (parses digital PDF text/tables without requiring external Tesseract OCR)
+        try:
+            elements = partition_pdf(
+                filename=file_path,
+                strategy="auto",
+                infer_table_structure=True,
+            )
+            logger.info(
+                "Auto parsing complete: %d elements extracted from %s",
+                len(elements),
+                path.name,
+            )
+            return elements
+
+        except Exception as auto_err:
+            logger.warning("Auto parsing failed (%s). Falling back to fast strategy...", str(auto_err))
+
+            # Attempt 3: Fast strategy fallback
+            try:
+                elements = partition_pdf(
+                    filename=file_path,
+                    strategy="fast",
+                )
+                logger.info(
+                    "Fast parsing complete: %d elements extracted from %s",
+                    len(elements),
+                    path.name,
+                )
+                return elements
+            except Exception as final_err:
+                logger.error("Failed to parse document %s: %s", file_path, str(final_err))
+                raise RuntimeError(f"Document parsing failed: {str(final_err)}") from final_err
+
