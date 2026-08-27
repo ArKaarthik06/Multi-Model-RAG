@@ -21,6 +21,10 @@ env/
 server/uploads/
 python-service/chroma_data/
 
+# Documents & Notes
+*.docx
+
 # OS specific
 .DS_Store
 Thumbs.db
+
